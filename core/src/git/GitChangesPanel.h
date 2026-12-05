@@ -8,7 +8,7 @@ class QVBoxLayout;
 class QLabel;
 class QLineEdit;
 class QAbstractButton;
-namespace ket {
+namespace faifo {
 class Banner;
 }
 class QStackedWidget;
@@ -34,6 +34,8 @@ class GitChangesPanel final : public QWidget {
     void refreshRequested();
     void stageRequested(const QString& path);
     void unstageRequested(const QString& path);
+    // Confirmed: the file's working tree changes are to be dropped.
+    void discardRequested(const QString& path);
     void commitRequested(const QString& message);
     void hideRequested();
 
@@ -48,7 +50,7 @@ class GitChangesPanel final : public QWidget {
     void updateCommitEnabled();
     QLineEdit* commitMessage_{nullptr};
     QAbstractButton* commitButton_{nullptr};
-    ket::Banner* mutationNotice_{nullptr};
+    faifo::Banner* mutationNotice_{nullptr};
     bool mutationRunning_{false};
     bool hasStagedChanges_{false};
     QLabel* repositoryLabel_{nullptr};

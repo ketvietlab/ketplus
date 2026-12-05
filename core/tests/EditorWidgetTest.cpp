@@ -1,6 +1,6 @@
 #include "editor/EditorWidget.h"
-#include "KetAppearance.h"
-#include "KetChrome.h"
+#include "FaifoAppearance.h"
+#include "FaifoChrome.h"
 #include "editor/EditorSplitPane.h"
 #include "ui/Theme.h"
 
@@ -149,11 +149,11 @@ void EditorWidgetTest::breadcrumbReservesSpaceWithoutChangingTheDocument() {
     const auto before = editor.text();
     editor.setBreadcrumbPath(QStringLiteral("src/app.cpp"));
     editor.show();
-    auto* breadcrumb = editor.findChild<ket::Breadcrumb*>(QStringLiteral("editorBreadcrumb"));
+    auto* breadcrumb = editor.findChild<faifo::Breadcrumb*>(QStringLiteral("editorBreadcrumb"));
     QVERIFY(breadcrumb);
     QCOMPARE(breadcrumb->path(), QStringList({"src", "app.cpp"}));
     for (qreal zoom : {1.0, 1.25, 1.0}) {
-        ket::Appearance::instance().setZoom(zoom);
+        faifo::Appearance::instance().setZoom(zoom);
         QCoreApplication::processEvents();
         QVERIFY(editor.viewport()->geometry().top() >= breadcrumb->height());
         QCOMPARE(editor.text(), before);
@@ -318,7 +318,7 @@ void EditorWidgetTest::highlightsPopularLanguages_data() {
     QTest::addColumn<QByteArray>("code");
     QTest::addColumn<int>("expectedStyle");
 
-    QTest::newRow("javascript") << QStringLiteral("app.js") << QByteArray("const value = 1;")
+    QTest::newRow("javascript") << QStringLiteral("app.js") << QByteArray("export const value = 1;")
                                 << SCE_C_WORD;
     QTest::newRow("python") << QStringLiteral("app.py") << QByteArray("def greet():") << SCE_P_WORD;
     QTest::newRow("shell") << QStringLiteral("run.sh") << QByteArray("if true; then")

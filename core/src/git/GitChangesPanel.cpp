@@ -1,13 +1,15 @@
 #include "git/GitChangesPanel.h"
 
-#include "KetAppearance.h"
-#include "KetButton.h"
-#include "KetChrome.h"
-#include "KetControlRecipes.h"
-#include "KetIcon.h"
-#include "KetIcons.h"
-#include "KetSurfaceRecipes.h"
+#include "FaifoAppearance.h"
+#include "FaifoButton.h"
+#include "FaifoChrome.h"
+#include "FaifoControlRecipes.h"
+#include "FaifoIcon.h"
+#include "FaifoIcons.h"
+#include "FaifoSurfaceRecipes.h"
+#include "ui/MessageDialog.h"
 #include "ui/Theme.h"
+#include "workspace/TreeRowColumns.h"
 #include <QAbstractItemView>
 #include <QAction>
 #include <QApplication>
@@ -35,6 +37,7 @@ constexpr int pathRole = Qt::UserRole;
 constexpr int diffModeRole = Qt::UserRole + 1;
 constexpr int subtitleRole = Qt::UserRole + 2;
 constexpr int countRole = Qt::UserRole + 3;
+constexpr int untrackedRole = Qt::UserRole + 4;
 
 // The kit row recipes rendered over the Git item model keep keyboard selection and
 // refresh identity without allocating a FileRow widget for every changed file.
@@ -42,25 +45,25 @@ class SourceControlDelegate final : public QStyledItemDelegate {
   public:
     using QStyledItemDelegate::QStyledItemDelegate;
     QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex& index) const override {
-        auto& a = ket::Appearance::instance();
+        auto& a = faifo::Appearance::instance();
         const qreal height = index.parent().isValid()
-                                 ? ket::fileRowRecipe(false, {}, a.theme()).height
-                                 : ket::groupHeaderRecipe(false, {}, a.theme()).height;
+                                 ? faifo::fileRowRecipe(false, {}, a.theme()).height
+                                 : faifo::groupHeaderRecipe(false, {}, a.theme()).height;
         return {0, qRound(a.scaled(height))};
     }
     void paint(QPainter* p, const QStyleOptionViewItem& option,
                const QModelIndex& index) const override {
-        auto& a = ket::Appearance::instance();
+        auto& a = faifo::Appearance::instance();
         const auto px = [&a](qreal n) { return qRound(a.scaled(n)); };
         const bool group = !index.parent().isValid();
         if (group && index.column() != 0)
             return;
         const bool selected = option.state.testFlag(QStyle::State_Selected);
-        const auto r = ket::fileRowRecipe(selected,
-                                          {option.state.testFlag(QStyle::State_MouseOver), false,
-                                           true, option.state.testFlag(QStyle::State_HasFocus)},
-                                          a.theme());
-        const auto g = ket::groupHeaderRecipe(false, {}, a.theme());
+        const auto r = faifo::fileRowRecipe(selected,
+                                            {option.state.testFlag(QStyle::State_MouseOver), false,
+                                             true, option.state.testFlag(QStyle::State_HasFocus)},
+                                            a.theme());
+        const auto g = faifo::groupHeaderRecipe(false, {}, a.theme());
         p->save();
         p->setClipRect(option.rect);
         p->fillRect(option.rect, r.background);
@@ -73,23 +76,25 @@ class SourceControlDelegate final : public QStyledItemDelegate {
                                               int(GitDiffMode::Staged)
                                           ? QStringLiteral("positive")
                                           : QStringLiteral("warning"),
-                                      a.theme() == ket::Theme::Dark));
+                                      a.theme() == faifo::Theme::Dark));
             p->drawText(option.rect, Qt::AlignCenter, index.data().toString());
         } else {
             const int icon = px(group ? g.iconSize : r.iconSize);
-            const int left = px(r.paddingInline);
-            const QString code = ket::Icons::codeForLucide(
+            // A file's icon sits under its group's title: the chevron's width in.
+            const auto columns = tree_rows::sourceControlColumns(r, g, px);
+            const int iconX = group ? columns.groupChevron : columns.fileIcon;
+            const int textX = group ? columns.groupText : columns.fileText;
+            const QString code = faifo::Icons::codeForLucide(
                 group ? (option.state.testFlag(QStyle::State_Open) ? u"chevron-down"
                                                                    : u"chevron-right")
                       : u"file");
-            p->drawPixmap(option.rect.left() + left, option.rect.center().y() - icon / 2,
-                          ket::Icons::pixmap(code, icon, p->device()->devicePixelRatioF(),
-                                             group ? g.text : r.text));
+            p->drawPixmap(option.rect.left() + iconX, option.rect.center().y() - icon / 2,
+                          faifo::Icons::pixmap(code, icon, p->device()->devicePixelRatioF(),
+                                               group ? g.text : r.text));
             const QString title =
                 index.data().toString() +
                 (group ? QStringLiteral("  %1").arg(index.data(countRole).toInt()) : QString{});
-            const QRect text =
-                option.rect.adjusted(left + icon + px(r.spacing), 0, -px(r.spacing), 0);
+            const QRect text = option.rect.adjusted(textX, 0, -px(r.spacing), 0);
             p->setPen(group ? g.text : r.text);
             p->drawText(text, Qt::AlignLeft | Qt::AlignVCenter,
                         QFontMetrics(font).elidedText(title, Qt::ElideMiddle, text.width()));
@@ -138,18 +143,18 @@ GitChangesPanel::GitChangesPanel(QWidget* parent)
     branchLabel_->setProperty("kvRole", QStringLiteral("gitRepositoryBranch"));
     branchLabel_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 
-    auto* header = new ket::PaneHeader(tr("SOURCE CONTROL"), {}, this);
+    auto* header = new faifo::PaneHeader(tr("SOURCE CONTROL"), {}, this);
     header->setObjectName(QStringLiteral("sourceControlHeader"));
     auto* refreshButton =
-        new ket::IconButton(ket::Icons::icon(ket::Icons::codeForLucide(u"refresh-cw")),
-                            tr("Refresh Git status"), header);
+        new faifo::IconButton(faifo::Icons::icon(faifo::Icons::codeForLucide(u"refresh-cw")),
+                              tr("Refresh Git status"), header);
     header->actions()->addWidget(refreshButton);
 
     auto* repositoryLayout = new QHBoxLayout(repositorySummary_);
     repositoryLayout->setContentsMargins(14, 10, 14, 19);
     repositoryLayout->setSpacing(8);
     repositoryLayout->addWidget(
-        new ket::Icon(ket::Icons::codeForLucide(u"folder"), 18, repositorySummary_), 0,
+        new faifo::Icon(faifo::Icons::codeForLucide(u"folder"), 18, repositorySummary_), 0,
         Qt::AlignTop);
     auto* repositoryText = new QVBoxLayout;
     repositoryText->setContentsMargins(0, 0, 0, 0);
@@ -175,9 +180,9 @@ GitChangesPanel::GitChangesPanel(QWidget* parent)
     tree_->header()->setStretchLastSection(false);
     tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     tree_->header()->setSectionResizeMode(1, QHeaderView::Fixed);
-    tree_->header()->resizeSection(1, qRound(ket::Appearance::instance().scaled(32)));
-    connect(&ket::Appearance::instance(), &ket::Appearance::zoomChanged, tree_, [this] {
-        tree_->header()->resizeSection(1, qRound(ket::Appearance::instance().scaled(32)));
+    tree_->header()->resizeSection(1, qRound(faifo::Appearance::instance().scaled(32)));
+    connect(&faifo::Appearance::instance(), &faifo::Appearance::zoomChanged, tree_, [this] {
+        tree_->header()->resizeSection(1, qRound(faifo::Appearance::instance().scaled(32)));
         tree_->doItemsLayout();
     });
 
@@ -309,6 +314,7 @@ void GitChangesPanel::addGroup(const QString& title, const QVector<const GitFile
         item->setTextAlignment(1, Qt::AlignCenter);
         item->setData(0, pathRole, absolutePath);
         item->setData(0, diffModeRole, static_cast<int>(mode));
+        item->setData(0, untrackedRole, status->untracked);
         item->setToolTip(0, absolutePath);
         item->setToolTip(1, mode == GitDiffMode::Staged ? QStringLiteral("Staged change")
                                                         : QStringLiteral("Working tree change"));
@@ -324,23 +330,44 @@ void GitChangesPanel::showContextMenu(const QPoint& position) {
     tree_->setCurrentItem(item);
 
     const QString path = item->data(0, pathRole).toString();
-    QMenu menu(this);
+    const auto mode = static_cast<GitDiffMode>(item->data(0, diffModeRole).toInt());
+    // The nested menu event loop can deliver a refresh that deletes the item.
+    QMenu menu;
     auto* diffAction = menu.addAction(QStringLiteral("View Diff"));
-    connect(diffAction, &QAction::triggered, this, [this, item] { requestItemDiff(item); });
+    connect(diffAction, &QAction::triggered, this,
+            [this, path, mode] { emit diffRequested(path, mode); });
     auto* openAction = menu.addAction(QStringLiteral("Open File"));
     openAction->setEnabled(QFileInfo::exists(path));
-    connect(openAction, &QAction::triggered, this, [this, item] { openItem(item); });
-    auto* stageAction = menu.addAction(
-        item->data(0, diffModeRole).toInt() == int(GitDiffMode::Staged) ? tr("Unstage File")
-                                                                        : tr("Stage File"));
+    connect(openAction, &QAction::triggered, this, [this, path] {
+        if (QFileInfo::exists(path))
+            emit fileOpenRequested(path);
+    });
+    auto* stageAction =
+        menu.addAction(mode == GitDiffMode::Staged ? tr("Unstage File") : tr("Stage File"));
     stageAction->setEnabled(!mutationRunning_);
-    const bool staged = item->data(0, diffModeRole).toInt() == int(GitDiffMode::Staged);
-    connect(stageAction, &QAction::triggered, this, [this, path, staged] {
-        if (staged)
+    connect(stageAction, &QAction::triggered, this, [this, path, mode] {
+        if (mode == GitDiffMode::Staged)
             emit unstageRequested(path);
         else
             emit stageRequested(path);
     });
+    if (mode != GitDiffMode::Staged) {
+        const bool untracked = item->data(0, untrackedRole).toBool();
+        auto* discardAction = menu.addAction(tr("Discard Changes"));
+        discardAction->setEnabled(!mutationRunning_);
+        connect(discardAction, &QAction::triggered, this, [this, path, untracked] {
+            // A new file goes to the Trash; a tracked one returns to its staged or committed
+            // text, which nothing can undo.
+            const QString name = QFileInfo(path).fileName();
+            const auto answer = message_dialog::warning(
+                this, tr("Discard Changes"),
+                untracked ? tr("Move the new file %1 to the Trash?").arg(name)
+                          : tr("Discard the changes to %1? This can't be undone.").arg(name),
+                QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel);
+            if (answer == QMessageBox::Discard)
+                emit discardRequested(path);
+        });
+    }
     menu.addSeparator();
     auto* copyPathAction = menu.addAction(QStringLiteral("Copy Path"));
     connect(copyPathAction, &QAction::triggered, this,
